@@ -60,26 +60,38 @@ export const mobileInputSchema = z.object({
   mobile: z.string().min(1, 'Please enter your mobile number.'),
 });
 
-export const customerRegisterSchema = z.object({
-  full_name: z
-    .string()
-    .trim()
-    .min(2, 'Full name must be at least 2 characters.')
-    .max(120, 'Full name must be under 120 characters.'),
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .email('Please enter a valid email address.')
-    .max(150),
-  city: z
-    .string()
-    .trim()
-    .min(2, 'Please enter your city.')
-    .max(100, 'City name must be under 100 characters.'),
-  consent_accepted: z.literal(true, {
-    errorMap: () => ({ message: 'Please accept the privacy notice and terms to continue.' }),
-  }),
+export const customerRegisterWithPasswordSchema = z
+  .object({
+    full_name: z
+      .string()
+      .trim()
+      .min(2, 'Full name must be at least 2 characters.')
+      .max(120, 'Full name must be under 120 characters.'),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email('Please enter a valid email address.')
+      .max(150),
+    city: z
+      .string()
+      .trim()
+      .min(2, 'Please enter your city.')
+      .max(100, 'City name must be under 100 characters.'),
+    password: z
+      .string()
+      .min(8, 'Password must be at least 8 characters.')
+      .max(128, 'Password is too long.'),
+    confirm_password: z.string(),
+  })
+  .refine((data) => data.password === data.confirm_password, {
+    message: 'Passwords do not match.',
+    path: ['confirm_password'],
+  });
+
+export const profileUpdateSchema = z.object({
+  full_name: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(120),
+  city: z.string().trim().min(2, 'City must be at least 2 characters.').max(100),
 });
 
 export const redeemCodeSchema = z.object({

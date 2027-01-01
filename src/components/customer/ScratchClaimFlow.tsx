@@ -8,18 +8,20 @@ import {
   ArrowRight,
   CheckCircle2,
   Loader2,
+  LogIn,
   Phone,
-  ShieldCheck,
+  PlusCircle,
+  Sparkles,
   Ticket,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/BrandLogo';
+import { formatNumber } from '@/lib/format';
 
 interface ScratchClaimFlowProps {
   companyName: string;
   welcomeMessage: string;
   logoUrl: string | null;
   initialPendingMasked?: string | null;
-  activeMaskedMobile?: string | null;
 }
 
 export function ScratchClaimFlow({
@@ -27,16 +29,21 @@ export function ScratchClaimFlow({
   welcomeMessage,
   logoUrl,
   initialPendingMasked,
-  activeMaskedMobile,
 }: ScratchClaimFlowProps) {
   const router = useRouter();
-  const [step, setStep] = useState<'CODE' | 'MOBILE'>(initialPendingMasked ? 'MOBILE' : 'CODE');
+  const [step, setStep] = useState<'CODE' | 'MOBILE' | 'SUCCESS'>(
+    initialPendingMasked ? 'MOBILE' : 'CODE'
+  );
   const [code, setCode] = useState('');
   const [pendingMasked, setPendingMasked] = useState<string>(initialPendingMasked || '');
   const [mobile, setMobile] = useState('');
-  const [useDifferentMobile, setUseDifferentMobile] = useState(!activeMaskedMobile);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [earnedInfo, setEarnedInfo] = useState<{
+    points_earned: number;
+    product_name: string;
+    masked_code: string;
+  } | null>(null);
 
   function formatScratchInput(raw: string): string {
     const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
@@ -100,30 +107,23 @@ export function ScratchClaimFlow({
         setSubmitting(false);
         return;
       }
-      router.push(data.redirectTo || '/customer/dashboard');
-      router.refresh();
-    } catch {
-      setError('Network error. Please check your connection and try again.');
-      setSubmitting(false);
-    }
-  }
 
-  async function handleConfirmActiveSession() {
-    if (submitting) return;
-    setSubmitting(true);
-    setError('');
-    try {
-      const res = await fetch('/api/customer/confirm-claim', { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Unable to claim this code. Please try again.');
-        setSubmitting(false);
+      if (!data.exists && data.redirectTo) {
+        router.push(data.redirectTo);
+        router.refresh();
         return;
       }
-      router.push(data.redirectTo || '/customer/dashboard');
-      router.refresh();
+
+      // Existing customer: show ONLY earned points + success message (no balance/personal details)
+      setEarnedInfo({
+        points_earned: data.points_earned || 0,
+        product_name: data.product_name || 'Notebook',
+        masked_code: data.masked_code || pendingMasked,
+      });
+      setStep('SUCCESS');
+      setSubmitting(false);
     } catch {
-      setError('Network error. Please try again.');
+      setError('Network error. Please check your connection and try again.');
       setSubmitting(false);
     }
   }
@@ -132,6 +132,15 @@ export function ScratchClaimFlow({
     await fetch('/api/customer/clear-pending', { method: 'POST' }).catch(() => {});
     setPendingMasked('');
     setCode('');
+    setError('');
+    setStep('CODE');
+  }
+
+  function handleClaimAnother() {
+    setEarnedInfo(null);
+    setPendingMasked('');
+    setCode('');
+    setMobile('');
     setError('');
     setStep('CODE');
   }
@@ -145,17 +154,22 @@ export function ScratchClaimFlow({
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
             Claim Your Reward
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-slate-600">
-            {step === 'CODE'
-              ? welcomeMessage
-              : 'Your scratch code is valid! Enter your mobile number to receive your points.'}
-          </p>
+          {step !== 'SUCCESS' && (
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              {step === 'CODE'
+                ? welcomeMessage
+                : 'Your scratch code is valid! Enter your mobile number to credit your reward points.'}
+            </p>
+          )}
         </div>
 
-        {step === 'CODE' ? (
+        {step === 'CODE' && (
           <form onSubmit={handleValidateCode} noValidate className="space-y-4">
             <div>
-              <label htmlFor="scratchCode" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-slate-800">
+              <label
+                htmlFor="scratchCode"
+                className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-slate-800"
+              >
                 <Ticket className="h-4 w-4 text-emerald-700" />
                 Enter Scratch Code
               </label>
@@ -185,12 +199,12 @@ export function ScratchClaimFlow({
             <button
               type="submit"
               disabled={submitting || code.replace(/[^A-Z0-9]/g, '').length < 12}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-5 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-900 focus:outline-none focus:ring-2 focus:ring-emerald-700 focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-emerald-800/50"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-5 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-emerald-800/50"
             >
               {submitting ? (
                 <>
                   <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>Checking Code...</span>
+                  <span>Validating Code...</span>
                 </>
               ) : (
                 <>
@@ -201,17 +215,15 @@ export function ScratchClaimFlow({
             </button>
 
             <div className="pt-2 text-center">
-              <Link
-                href="/customer/login"
-                className="text-sm font-medium text-emerald-800 hover:underline"
-              >
-                Existing Customer Login
+              <Link href="/" className="text-sm font-medium text-emerald-800 hover:underline">
+                Login to Account
               </Link>
             </div>
           </form>
-        ) : (
+        )}
+
+        {step === 'MOBILE' && (
           <div className="space-y-4">
-            {/* Valid code badge */}
             <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-emerald-700 flex-shrink-0" />
@@ -225,96 +237,96 @@ export function ScratchClaimFlow({
                 onClick={handleChangeCode}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 hover:underline"
               >
-                <ArrowLeft className="h-3.5 w-3.5" /> Change Code
+                <ArrowLeft className="h-3.5 w-3.5" /> Change Scratch Code
               </button>
             </div>
 
-            {/* Shared-device safety confirmation when already logged in */}
-            {activeMaskedMobile && !useDifferentMobile ? (
-              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                  <ShieldCheck className="h-4 w-4 text-emerald-700" />
-                  Confirm your mobile number
+            <form onSubmit={handleSubmitMobile} noValidate className="space-y-4">
+              <div>
+                <label htmlFor="mobile" className="mb-1.5 block text-sm font-medium text-slate-800">
+                  Enter Mobile Number
+                </label>
+                <div className="flex items-center rounded-xl border border-slate-300 bg-white focus-within:border-emerald-700 focus-within:ring-2 focus-within:ring-emerald-700/15">
+                  <div className="flex items-center gap-1.5 border-r border-slate-200 px-3.5 py-3.5 text-sm font-semibold text-slate-700 select-none">
+                    <Phone className="h-4 w-4 text-emerald-700" />
+                    <span>+91</span>
+                  </div>
+                  <input
+                    id="mobile"
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    maxLength={10}
+                    placeholder="10-digit mobile number"
+                    value={mobile}
+                    onChange={(e) => {
+                      setMobile(e.target.value.replace(/\D/g, '').slice(0, 10));
+                      if (error) setError('');
+                    }}
+                    disabled={submitting}
+                    autoFocus
+                    className="w-full rounded-r-xl bg-transparent px-3.5 py-3.5 text-base font-medium tracking-wider text-slate-900 placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 focus:outline-none disabled:opacity-60"
+                  />
                 </div>
-                <p className="text-center font-mono text-lg font-bold text-slate-900">
-                  {activeMaskedMobile}
-                </p>
                 {error && (
-                  <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                  <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
                     {error}
                   </p>
                 )}
-                <button
-                  type="button"
-                  onClick={handleConfirmActiveSession}
-                  disabled={submitting}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-60"
-                >
-                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                  Claim Points to This Number
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setUseDifferentMobile(true)}
-                  className="w-full rounded-xl py-2 text-xs font-medium text-slate-600 hover:bg-slate-200/70"
-                >
-                  Use a Different Mobile Number
-                </button>
               </div>
-            ) : (
-              <form onSubmit={handleSubmitMobile} noValidate className="space-y-4">
-                <div>
-                  <label htmlFor="mobile" className="mb-1.5 block text-sm font-medium text-slate-800">
-                    Enter Mobile Number
-                  </label>
-                  <div className="flex items-center rounded-xl border border-slate-300 bg-white focus-within:border-emerald-700 focus-within:ring-2 focus-within:ring-emerald-700/15">
-                    <div className="flex items-center gap-1.5 border-r border-slate-200 px-3.5 py-3.5 text-sm font-semibold text-slate-700 select-none">
-                      <Phone className="h-4 w-4 text-emerald-700" />
-                      <span>+91</span>
-                    </div>
-                    <input
-                      id="mobile"
-                      type="tel"
-                      inputMode="numeric"
-                      autoComplete="tel-national"
-                      maxLength={10}
-                      placeholder="10-digit mobile number"
-                      value={mobile}
-                      onChange={(e) => {
-                        setMobile(e.target.value.replace(/\D/g, '').slice(0, 10));
-                        if (error) setError('');
-                      }}
-                      disabled={submitting}
-                      autoFocus
-                      className="w-full rounded-r-xl bg-transparent px-3.5 py-3.5 text-base font-medium tracking-wider text-slate-900 placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 focus:outline-none disabled:opacity-60"
-                    />
-                  </div>
-                  {error && (
-                    <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-                      {error}
-                    </p>
-                  )}
-                </div>
 
-                <button
-                  type="submit"
-                  disabled={submitting || mobile.length !== 10}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-5 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-emerald-800/50"
-                >
-                  {submitting ? (
-                    <>
-                      <Loader2 className="h-5 w-5 animate-spin" />
-                      <span>Processing...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Continue</span>
-                      <ArrowRight className="h-5 w-5" />
-                    </>
-                  )}
-                </button>
-              </form>
-            )}
+              <button
+                type="submit"
+                disabled={submitting || mobile.length !== 10}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-5 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-emerald-800/50"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <span>Crediting Points...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Continue</span>
+                    <ArrowRight className="h-5 w-5" />
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {step === 'SUCCESS' && earnedInfo && (
+          <div className="animate-pop-in rounded-2xl border border-emerald-200 bg-white p-6 text-center shadow-sm">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+              <CheckCircle2 className="h-9 w-9" />
+            </div>
+            <h2 className="mt-4 text-xl font-bold text-slate-900">Points Credited!</h2>
+            <p className="mt-1 text-xs text-slate-600">
+              Reward points for {earnedInfo.product_name} ({earnedInfo.masked_code}) have been added to your account.
+            </p>
+
+            <div className="my-5 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-4 py-2 text-lg font-bold text-amber-800">
+              <Sparkles className="h-5 w-5" />+{formatNumber(earnedInfo.points_earned)} Points
+            </div>
+
+            <div className="space-y-2.5">
+              <Link
+                href="/"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-900"
+              >
+                <LogIn className="h-4 w-4" />
+                Login to View Dashboard
+              </Link>
+              <button
+                type="button"
+                onClick={handleClaimAnother}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <PlusCircle className="h-4 w-4" />
+                Claim Another Code
+              </button>
+            </div>
           </div>
         )}
 

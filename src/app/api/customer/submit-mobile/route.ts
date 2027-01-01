@@ -2,13 +2,8 @@ import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/server';
 import { mobileInputSchema, normalizeIndianMobile } from '@/lib/validation';
 import {
-  attachCustomerSessionCookie,
-  attachLastClaimCookie,
   attachPendingMobileCookie,
   clearPendingClaimCookie,
-  clearPendingMobileCookie,
-  createCustomerSessionToken,
-  createLastClaimToken,
   createPendingMobileToken,
   getPendingClaim,
 } from '@/lib/session';
@@ -20,11 +15,12 @@ import { writeAuditLog } from '@/lib/audit';
 export const runtime = 'nodejs';
 
 /**
- * Step 2 & 3 of QR Flow (and Direct Customer Login):
+ * QR Flow Step 2 & 3:
  * - Checks normalized Indian mobile number.
- * - Existing customer + pending claim → atomically redeems, opens /customer/dashboard.
- * - Existing customer without pending claim → opens /customer/dashboard.
- * - New customer → stores pending mobile cookie, redirects to /customer/register (preserving pending claim!).
+ * - Existing customer: atomically credits points to their account and returns ONLY
+ *   earned points + success message. NEVER grants dashboard access or leaks balance/details.
+ * - New customer: stores pending mobile cookie and redirects to /customer/register
+ *   while preserving the pending scratch code claim.
  */
 export async function POST(req: Request) {
   try {
@@ -34,6 +30,14 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: 'Too many requests. Please wait a moment and try again.' },
         { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+      );
+    }
+
+    const pendingClaim = await getPendingClaim();
+    if (!pendingClaim) {
+      return NextResponse.json(
+        { error: 'Please enter and validate your scratch code first.' },
+        { status: 400 }
       );
     }
 
@@ -57,7 +61,7 @@ export async function POST(req: Request) {
     const db = createSupabaseAdminClient();
     const { data: customer, error } = await db
       .from('customers')
-      .select('id, customer_code, mobile, is_active')
+      .select('id, is_active')
       .eq('mobile', normalizedMobile)
       .maybeSingle();
 
@@ -69,20 +73,13 @@ export async function POST(req: Request) {
       );
     }
 
-    const cust = customer as {
-      id: string;
-      customer_code: string;
-      mobile: string;
-      is_active: boolean;
-    } | null;
-
-    const pendingClaim = await getPendingClaim();
+    const cust = customer as { id: string; is_active: boolean } | null;
 
     if (!cust) {
+      // New customer — preserve pending claim cookie and redirect to registration
       const pendingMobileToken = await createPendingMobileToken(normalizedMobile);
       const res = NextResponse.json({
         exists: false,
-        hasPendingClaim: Boolean(pendingClaim),
         redirectTo: '/customer/register',
       });
       attachPendingMobileCookie(res, pendingMobileToken);
@@ -96,87 +93,60 @@ export async function POST(req: Request) {
       );
     }
 
-    const sessionToken = await createCustomerSessionToken({
-      sub: cust.id,
-      customerCode: cust.customer_code,
-      mobile: cust.mobile,
+    // Existing customer: atomically credit points without granting dashboard session
+    const { data: redeemResult, errorMessage } = await executeAtomicRedemption({
+      customerId: cust.id,
+      codeHash: pendingClaim.codeHash,
+      idempotencyKey: pendingClaim.idempotencyKey,
+      pendingClaimId: pendingClaim.pendingClaimId,
     });
 
-    // If there is a pending scratch code claim, atomically redeem it now!
-    if (pendingClaim) {
-      const { data: redeemResult, errorMessage } = await executeAtomicRedemption({
-        customerId: cust.id,
-        codeHash: pendingClaim.codeHash,
-        idempotencyKey: pendingClaim.idempotencyKey,
-        pendingClaimId: pendingClaim.pendingClaimId,
-      });
+    if (errorMessage || !redeemResult) {
+      return NextResponse.json(
+        { error: 'Network or database error while redeeming. Please try again.' },
+        { status: 500 }
+      );
+    }
 
-      if (errorMessage || !redeemResult) {
-        return NextResponse.json(
-          { error: 'Network or database error while redeeming. Please try again.' },
-          { status: 500 }
-        );
-      }
-
-      if (!redeemResult.success) {
-        const res = NextResponse.json(
-          {
-            error: redeemResult.message || 'This scratch code could not be redeemed.',
-            error_code: redeemResult.error_code,
-          },
-          { status: redeemResult.error_code === 'ALREADY_REDEEMED' ? 409 : 400 }
-        );
-        if (
-          redeemResult.error_code === 'ALREADY_REDEEMED' ||
-          redeemResult.error_code === 'INVALID_CODE'
-        ) {
-          clearPendingClaimCookie(res);
-        }
-        return res;
-      }
-
-      await writeAuditLog({
-        actorType: 'CUSTOMER',
-        actorId: cust.id,
-        action: 'CODE_REDEEMED',
-        entityType: 'points_transaction',
-        entityId: redeemResult.transaction_id,
-        metadata: {
-          masked_code: redeemResult.masked_code,
-          points_earned: redeemResult.points_earned,
+    if (!redeemResult.success) {
+      const res = NextResponse.json(
+        {
+          error: redeemResult.message || 'This scratch code could not be redeemed.',
+          error_code: redeemResult.error_code,
         },
-        ipAddress: ip,
-      });
-
-      const lastClaimToken = await createLastClaimToken({
-        transaction_id: redeemResult.transaction_id || '',
-        product_name: redeemResult.product_name || 'Notebook',
-        masked_code: redeemResult.masked_code || pendingClaim.codeMasked,
-        points_earned: redeemResult.points_earned || 0,
-        previous_balance: redeemResult.previous_balance || 0,
-        total_balance: redeemResult.total_balance || 0,
-      });
-
-      const res = NextResponse.json({
-        exists: true,
-        redeemed: true,
-        redirectTo: '/customer/dashboard',
-      });
-      attachCustomerSessionCookie(res, sessionToken);
-      attachLastClaimCookie(res, lastClaimToken);
-      clearPendingClaimCookie(res);
-      clearPendingMobileCookie(res);
+        { status: redeemResult.error_code === 'ALREADY_REDEEMED' ? 409 : 400 }
+      );
+      if (
+        redeemResult.error_code === 'ALREADY_REDEEMED' ||
+        redeemResult.error_code === 'INVALID_CODE'
+      ) {
+        clearPendingClaimCookie(res);
+      }
       return res;
     }
 
-    // Direct login without pending claim
+    await writeAuditLog({
+      actorType: 'CUSTOMER',
+      actorId: cust.id,
+      action: 'CODE_REDEEMED',
+      entityType: 'points_transaction',
+      entityId: redeemResult.transaction_id,
+      metadata: {
+        masked_code: redeemResult.masked_code,
+        points_earned: redeemResult.points_earned,
+      },
+      ipAddress: ip,
+    });
+
+    // Return ONLY earned points and success message (no balance, no personal details!)
     const res = NextResponse.json({
       exists: true,
-      redeemed: false,
-      redirectTo: '/customer/dashboard',
+      redeemed: true,
+      points_earned: redeemResult.points_earned || 0,
+      product_name: redeemResult.product_name || 'Notebook',
+      masked_code: redeemResult.masked_code || pendingClaim.codeMasked,
     });
-    attachCustomerSessionCookie(res, sessionToken);
-    clearPendingMobileCookie(res);
+    clearPendingClaimCookie(res);
     return res;
   } catch (err) {
     console.error('[submit-mobile] unexpected:', err instanceof Error ? err.message : 'unknown');

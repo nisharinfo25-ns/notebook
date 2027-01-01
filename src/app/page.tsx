@@ -1,24 +1,31 @@
+import { redirect } from 'next/navigation';
+import { getAdminContext } from '@/lib/admin-auth';
+import { getAuthenticatedCustomer } from '@/lib/customer-auth';
 import { getCompanySettings } from '@/lib/company';
-import { getCustomerSession, getPendingClaim } from '@/lib/session';
-import { maskMobileNumber } from '@/lib/format';
-import { ScratchClaimFlow } from '@/components/customer/ScratchClaimFlow';
+import { CommonLoginForm } from '@/components/auth/CommonLoginForm';
 
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const [settings, pendingClaim, session] = await Promise.all([
-    getCompanySettings(),
-    getPendingClaim(),
-    getCustomerSession(),
+  const [admin, customer] = await Promise.all([
+    getAdminContext(),
+    getAuthenticatedCustomer(),
   ]);
 
+  if (admin) {
+    redirect('/admin/dashboard');
+  }
+  if (customer) {
+    redirect('/customer/dashboard');
+  }
+
+  const settings = await getCompanySettings();
+
   return (
-    <ScratchClaimFlow
+    <CommonLoginForm
       companyName={settings.company_name}
-      welcomeMessage={settings.welcome_message}
+      tagline={settings.tagline}
       logoUrl={settings.logo_url}
-      initialPendingMasked={pendingClaim?.codeMasked || null}
-      activeMaskedMobile={session ? maskMobileNumber(session.mobile) : null}
     />
   );
 }

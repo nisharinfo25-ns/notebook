@@ -33,8 +33,8 @@ export function CustomerHistoryClient({
   const [loading, setLoading] = useState(true);
   const [transactions, setTransactions] = useState<TxRow[]>([]);
   const [summary, setSummary] = useState<{
-    masked_customer_id: string;
-    masked_mobile: string;
+    customer_code: string;
+    full_name: string;
     points_balance: number;
     total_claims: number;
   } | null>(null);
@@ -49,7 +49,7 @@ export function CustomerHistoryClient({
       }
       const res = await fetch(`/api/customer/history?${qs.toString()}`, { cache: 'no-store' });
       if (res.status === 401) {
-        router.push('/customer/login');
+        router.push('/');
         return;
       }
       const data = await res.json();
@@ -66,8 +66,8 @@ export function CustomerHistoryClient({
   }, [load]);
 
   async function handleLogout() {
-    await fetch('/api/customer/logout', { method: 'POST' });
-    router.push('/claim');
+    await fetch('/api/auth/logout', { method: 'POST' });
+    router.push('/');
     router.refresh();
   }
 
@@ -80,7 +80,7 @@ export function CustomerHistoryClient({
             <div>
               <p className="text-sm font-bold text-slate-900">Points History</p>
               <p className="text-xs text-slate-500">
-                {summary ? `${summary.masked_customer_id} • ${summary.masked_mobile}` : companyName}
+                {summary ? `${summary.customer_code} • ${summary.full_name}` : companyName}
               </p>
             </div>
           </div>

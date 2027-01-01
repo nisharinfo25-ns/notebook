@@ -1,16 +1,15 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/server';
-import { getCustomerSession } from '@/lib/session';
-import { maskCustomerCode, maskMobileNumber } from '@/lib/format';
+import { getAuthenticatedCustomer } from '@/lib/customer-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   try {
-    const session = await getCustomerSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Not authenticated.' }, { status: 401 });
+    const customer = await getAuthenticatedCustomer();
+    if (!customer) {
+      return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
     }
 
     const { searchParams } = new URL(req.url);
@@ -30,7 +29,7 @@ export async function GET(req: Request) {
         'id, transaction_code, masked_code, points_credited, balance_before, balance_after, created_at, products(product_name)',
         { count: 'exact' }
       )
-      .eq('customer_id', session.sub)
+      .eq('customer_id', customer.id)
       .order('created_at', { ascending: false });
 
     const now = new Date();
@@ -49,38 +48,23 @@ export async function GET(req: Request) {
       if (dateTo) txQuery = txQuery.lte('created_at', `${dateTo}T23:59:59.999Z`);
     }
 
-    const [{ data: customer }, { data: transactions, count, error }] = await Promise.all([
-      db
-        .from('customers')
-        .select('customer_code, mobile, points_balance, total_points_earned, total_claims')
-        .eq('id', session.sub)
-        .maybeSingle(),
-      txQuery.range(from, to),
-    ]);
+    const { data: transactions, count, error } = await txQuery.range(from, to);
 
     if (error) {
       return NextResponse.json({ error: 'Unable to load history.' }, { status: 500 });
     }
 
-    const c = customer as {
-      customer_code: string;
-      mobile: string;
-      points_balance: number;
-      total_points_earned: number;
-      total_claims: number;
-    } | null;
-
-    // Privacy: return masked identifiers only — never full name, email, city, or full mobile!
     return NextResponse.json({
-      customer: c
-        ? {
-            masked_customer_id: maskCustomerCode(c.customer_code),
-            masked_mobile: maskMobileNumber(c.mobile),
-            points_balance: c.points_balance,
-            total_points_earned: c.total_points_earned,
-            total_claims: c.total_claims,
-          }
-        : null,
+      customer: {
+        customer_code: customer.customer_code,
+        full_name: customer.full_name,
+        email: customer.email,
+        mobile: customer.mobile,
+        city: customer.city,
+        points_balance: customer.points_balance,
+        total_points_earned: customer.total_points_earned,
+        total_claims: customer.total_claims,
+      },
       transactions: transactions ?? [],
       pagination: {
         page,

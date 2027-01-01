@@ -11,8 +11,8 @@ export function LogoutButton() {
   async function handleLogout() {
     if (busy) return;
     setBusy(true);
-    await fetch('/api/customer/logout', { method: 'POST' });
-    router.push('/claim');
+    await fetch('/api/auth/logout', { method: 'POST' });
+    router.push('/');
     router.refresh();
   }
 

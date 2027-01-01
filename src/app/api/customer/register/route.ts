@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/server';
-import { customerRegisterSchema } from '@/lib/validation';
+import { customerRegisterWithPasswordSchema } from '@/lib/validation';
 import {
   attachCustomerSessionCookie,
   clearPendingMobileCookie,
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json().catch(() => null);
-    const parsed = customerRegisterSchema.safeParse(body);
+    const parsed = customerRegisterWithPasswordSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message || 'Please check all required fields.' },

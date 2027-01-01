@@ -4,7 +4,13 @@ import { NextResponse, type NextRequest } from 'next/server';
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (!pathname.startsWith('/admin')) {
+  const isAdminPath = pathname.startsWith('/admin');
+  const isCustomerProtected =
+    pathname.startsWith('/customer/dashboard') ||
+    pathname.startsWith('/customer/history') ||
+    pathname.startsWith('/customer/settings');
+
+  if (!isAdminPath && !isCustomerProtected) {
     return NextResponse.next();
   }
 
@@ -40,11 +46,11 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const isLoginRoute = pathname === '/admin' || pathname === '/admin/login';
+  const isAdminLoginRoute = pathname === '/admin' || pathname === '/admin/login';
 
-  if (!user && !isLoginRoute) {
+  if (!user && ((isAdminPath && !isAdminLoginRoute) || isCustomerProtected)) {
     const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = '/admin';
+    loginUrl.pathname = '/';
     loginUrl.searchParams.set('next', pathname);
     return NextResponse.redirect(loginUrl);
   }
@@ -53,5 +59,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*'],
+  matcher: ['/admin/:path*', '/customer/dashboard/:path*', '/customer/history/:path*', '/customer/settings/:path*'],
 };
