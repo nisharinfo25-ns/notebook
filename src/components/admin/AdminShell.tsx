@@ -25,9 +25,9 @@ import { BrandLogo } from '@/components/BrandLogo';
 const NAV_ITEMS = [
   { href: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/admin/products', label: 'Products', icon: Package },
-  { href: '/admin/generate-codes', label: 'Generate Codes', icon: Boxes },
+  { href: '/admin/generate', label: 'Generate Card', icon: Boxes },
+  { href: '/admin/scratch-cards', label: 'Scratch Cards', icon: Ticket },
   { href: '/admin/batches', label: 'Batches & Print', icon: Layers },
-  { href: '/admin/scratch-codes', label: 'Scratch Codes', icon: Ticket },
   { href: '/admin/customers', label: 'Customers', icon: Users },
   { href: '/admin/transactions', label: 'Transactions', icon: Receipt },
   { href: '/admin/qr-code', label: 'Common QR Code', icon: QrCode },
@@ -60,7 +60,7 @@ export function AdminShell({
     if (loggingOut) return;
     setLoggingOut(true);
     await fetch('/api/admin/auth/logout', { method: 'POST' });
-    router.push('/admin/login');
+    router.push('/admin');
     router.refresh();
   }
 

@@ -4,7 +4,6 @@ import { NextResponse, type NextRequest } from 'next/server';
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Only refresh Supabase auth session on /admin routes (excluding static assets)
   if (!pathname.startsWith('/admin')) {
     return NextResponse.next();
   }
@@ -41,9 +40,11 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user && pathname !== '/admin/login') {
+  const isLoginRoute = pathname === '/admin' || pathname === '/admin/login';
+
+  if (!user && !isLoginRoute) {
     const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = '/admin/login';
+    loginUrl.pathname = '/admin';
     loginUrl.searchParams.set('next', pathname);
     return NextResponse.redirect(loginUrl);
   }

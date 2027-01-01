@@ -12,7 +12,7 @@ export default async function ProtectedAdminLayout({
 }) {
   const admin = await getAdminContext();
   if (!admin) {
-    redirect('/admin/login');
+    redirect('/admin');
   }
 
   const settings = await getCompanySettings();

@@ -1,13 +1,26 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Download, FileText, Printer, QrCode } from 'lucide-react';
+import { Check, Copy, Download, FileText, Printer, QrCode } from 'lucide-react';
 
 export default function CommonQrCodePage() {
   const [targetUrl, setTargetUrl] = useState('');
   const [pngDataUrl, setPngDataUrl] = useState('');
   const [svgMarkup, setSvgMarkup] = useState('');
   const [companyName, setCompanyName] = useState('Apex Notebooks Pvt. Ltd.');
+  const [copied, setCopied] = useState(false);
+
+  const isLocalUrl =
+    targetUrl.includes('localhost') ||
+    targetUrl.includes('127.0.0.1') ||
+    targetUrl.includes('.local');
+
+  async function handleCopyLink() {
+    if (!targetUrl) return;
+    await navigator.clipboard.writeText(targetUrl).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
 
   useEffect(() => {
     const envUrl = process.env.NEXT_PUBLIC_SITE_URL;
@@ -112,15 +125,31 @@ export default function CommonQrCodePage() {
         <label className="mb-1.5 block text-xs font-medium text-slate-700">
           Permanent Claim URL (set NEXT_PUBLIC_SITE_URL or update in Settings)
         </label>
-        <input
-          type="url"
-          value={targetUrl}
-          onChange={(e) => setTargetUrl(e.target.value)}
-          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-xs text-slate-800 focus:border-emerald-700 focus:outline-none"
-        />
-        <p className="mt-2 text-[11px] text-amber-700">
-          Important: Confirm your stable production domain before factory printing.
-        </p>
+        <div className="flex gap-2">
+          <input
+            type="url"
+            value={targetUrl}
+            onChange={(e) => setTargetUrl(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-xs text-slate-800 focus:border-emerald-700 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleCopyLink}
+            className="inline-flex flex-shrink-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-700" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? 'Copied' : 'Copy Link'}
+          </button>
+        </div>
+        {isLocalUrl ? (
+          <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700">
+            Warning: Do NOT print a QR code pointing to localhost. Configure your stable production domain first.
+          </p>
+        ) : (
+          <p className="mt-2 text-[11px] text-amber-700">
+            Important: Confirm your stable production domain before factory printing.
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">

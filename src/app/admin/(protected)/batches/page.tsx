@@ -258,10 +258,10 @@ export default function BatchesPage() {
           </p>
         </div>
         <Link
-          href="/admin/generate-codes"
+          href="/admin/generate"
           className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900"
         >
-          + Generate New Batch
+          + Generate Scratch Card
         </Link>
       </div>
 

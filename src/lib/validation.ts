@@ -95,15 +95,7 @@ export const productSchema = z.object({
   brand_name: z.string().trim().min(1, 'Brand name is required.').max(100),
   pages: z.coerce.number().int().min(1, 'Pages must be at least 1.').max(5000),
   notebook_size: z.string().trim().min(1, 'Notebook size is required.').max(50),
-  ruling_type: z.enum([
-    'Ruled',
-    'Unruled',
-    'Single Line',
-    'Four Line',
-    'Square',
-    'Dot Grid',
-    'Interleaf',
-  ]),
+  ruling_type: z.string().trim().min(1, 'Notebook type is required.').max(60),
   mrp: z.coerce.number().min(0, 'MRP cannot be negative.').max(100000),
   reward_points: z.coerce.number().int().min(1, 'Points must be at least 1.').max(100000),
   image_url: z.string().trim().url('Must be a valid URL.').optional().or(z.literal('')),
@@ -125,11 +117,16 @@ export const createBatchSchema = z.object({
 
 export const companySettingsSchema = z.object({
   company_name: z.string().trim().min(2).max(150),
+  brand_name: z.string().trim().max(100).optional().or(z.literal('')),
   tagline: z.string().trim().max(250).optional().or(z.literal('')),
+  website_name: z.string().trim().max(100).optional().or(z.literal('')),
   welcome_message: z.string().trim().min(5).max(500),
+  success_message: z.string().trim().max(500).optional().or(z.literal('')),
   logo_url: z.string().trim().url('Logo URL must be valid.').optional().or(z.literal('')),
+  address: z.string().trim().max(500).optional().or(z.literal('')),
   support_email: z.string().trim().email('Invalid support email.').optional().or(z.literal('')),
   support_phone: z.string().trim().max(30).optional().or(z.literal('')),
   primary_color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Use hex color like #065F46').default('#065F46'),
   production_domain: z.string().trim().max(200).optional().or(z.literal('')),
+  print_settings: z.record(z.unknown()).optional(),
 });
